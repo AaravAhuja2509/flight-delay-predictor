@@ -16,9 +16,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import quota
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "aerodatabox.p.rapidapi.com"
@@ -125,6 +127,8 @@ def lookup(number: str, date: str) -> list[dict]:
         hit = _cache.get(key)
         if hit and now - hit[0] < CACHE_HOURS * 3600:
             return hit[1]
+    if not quota.take():
+        raise LookupError_(QUOTA_MSG, 503)
     try:
         raw = _request(n, date)
     except urllib.error.HTTPError as e:
@@ -147,3 +151,119 @@ def lookup(number: str, date: str) -> list[dict]:
 def clear_cache():
     with _lock:
         _cache.clear()
+        _live_cache.clear()
+
+
+# --------------------------------------------------------------------------------------------
+# Live status of whatever flight an aircraft is flying now (for the map)
+# --------------------------------------------------------------------------------------------
+QUOTA_MSG = "Live lookups are paused: this month's free API allowance is used up. They restart on the 1st."
+LIVE_CACHE_MINUTES = 20
+IN_PROGRESS = {"departed", "enroute", "approaching"}
+DONE = {"arrived"}
+_live_cache: dict[str, tuple[float, dict | None]] = {}
+
+
+def _request_path(path: str) -> list:
+    url = f"https://{HOST}{path}"
+    req = urllib.request.Request(url, headers={"X-RapidAPI-Key": api_key(), "X-RapidAPI-Host": HOST})
+    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+        body = r.read()
+    if not body.strip():
+        return []
+    data = json.loads(body)
+    return data if isinstance(data, list) else [data]
+
+
+def _utc(point: dict, field: str) -> datetime | None:
+    t = (point.get(field) or {}).get("utc")
+    if not t:
+        return None
+    return datetime.strptime(t[:16], "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+
+
+def parse_status(f: dict) -> dict | None:
+    """One AeroDataBox flight -> route, scheduled local times, and what has actually happened so far."""
+    dep, arr = f.get("departure") or {}, f.get("arrival") or {}
+    o, d = (dep.get("airport") or {}).get("iata"), (arr.get("airport") or {}).get("iata")
+    td, ta = _local(dep), _local(arr)
+    s_dep, s_arr = _utc(dep, "scheduledTime"), _utc(arr, "scheduledTime")
+    if not (o and d and td and ta):
+        return None
+    status = (f.get("status") or "").lower()
+    r_dep, rw_dep = _utc(dep, "revisedTime"), _utc(dep, "runwayTime")
+    r_arr, rw_arr = _utc(arr, "revisedTime"), _utc(arr, "runwayTime")
+    departed = status in IN_PROGRESS or status in DONE or rw_dep is not None
+    landed = status in DONE or rw_arr is not None
+    # Gate departure: revised time once departed; otherwise take-off minus a typical 15-minute taxi
+    actual_dep = (r_dep if (departed and r_dep) else (rw_dep - timedelta(minutes=15) if rw_dep else None))
+    actual_arr = (r_arr if (landed and r_arr) else (rw_arr + timedelta(minutes=8) if rw_arr else None))
+    mins = lambda a, b: round((a - b).total_seconds() / 60) if (a and b) else None  # noqa: E731
+    return {
+        "number": (f.get("number") or "").replace(" ", ""),
+        "callsign": f.get("callSign"),
+        "carrier": (f.get("airline") or {}).get("iata"),
+        "airline_name": (f.get("airline") or {}).get("name"),
+        "origin": o, "dest": d,
+        "origin_name": (dep.get("airport") or {}).get("shortName") or (dep.get("airport") or {}).get("name"),
+        "dest_name": (arr.get("airport") or {}).get("shortName") or (arr.get("airport") or {}).get("name"),
+        "date": td.strftime("%Y-%m-%d"), "dep_time": td.strftime("%H:%M"), "arr_time": ta.strftime("%H:%M"),
+        "scheduled_minutes": mins(s_arr, s_dep),
+        "status": f.get("status") or "Unknown",
+        "departed": bool(departed and actual_dep), "landed": bool(landed and actual_arr),
+        "dep_delay_min": mins(actual_dep, s_dep) if departed else None,
+        "arr_delay_min": mins(actual_arr, s_arr) if landed else None,
+        "aircraft": {"reg": (f.get("aircraft") or {}).get("reg"), "model": (f.get("aircraft") or {}).get("model")},
+        "codeshare": f.get("codeshareStatus") == "IsCodeshared",
+    }
+
+
+def _pick(flights: list[dict], now: datetime) -> dict | None:
+    """The flight the aircraft is on now: in progress first, else the one scheduled closest to now."""
+    parsed = [p for p in (parse_status(f) for f in flights) if p]
+    if not parsed:
+        return None
+    ops = [p for p in parsed if not p["codeshare"]] or parsed
+    live = [p for p in ops if p["departed"] and not p["landed"]]
+    if live:
+        return live[0]
+    def dist(p):
+        t = datetime.strptime(f"{p['date']} {p['dep_time']}", "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+        return abs((t - now).total_seconds())   # rough: local vs UTC is fine for choosing the nearest leg
+    return min(ops, key=dist)
+
+
+def live_flight(hex_code: str, callsign: str | None = None) -> dict | None:
+    """Current flight of an aircraft by its ICAO24 transponder code (falls back to the call sign)."""
+    if not api_key():
+        raise LookupError_("Live flight details aren't set up yet (no AERODATABOX_KEY).", 503)
+    key, now = hex_code.lower(), time.time()
+    with _lock:
+        hit = _live_cache.get(key)
+        if hit and now - hit[0] < LIVE_CACHE_MINUTES * 60:
+            return hit[1]
+    attempts = [f"/flights/icao24/{urllib.parse.quote(key)}?withAircraftImage=false&withLocation=false"]
+    if callsign:
+        attempts.append(f"/flights/callsign/{urllib.parse.quote(callsign)}?withAircraftImage=false&withLocation=false")
+    result = None
+    for path in attempts:
+        if not quota.take():
+            raise LookupError_(QUOTA_MSG, 503)
+        try:
+            raw = _request_path(path)
+        except urllib.error.HTTPError as e:
+            if e.code in (404, 204):
+                continue
+            if e.code in (401, 403):
+                raise LookupError_("The flight lookup API key was rejected. Check AERODATABOX_KEY.", 503)
+            if e.code == 429:
+                raise LookupError_("Flight lookup limit reached for now. Try again later.", 503)
+            raise LookupError_("The flight lookup service had a problem. Try again in a minute.")
+        except Exception:
+            raise LookupError_("Couldn't reach the flight lookup service. Try again in a minute.")
+        result = _pick(raw, datetime.now(timezone.utc))
+        if result:
+            break
+    with _lock:
+        _live_cache[key] = (now, result)
+    return result

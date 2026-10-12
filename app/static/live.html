@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Flight Delays</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root {
+    --bg: #f4f1ea; --card: #fffdf8; --ink: #1d2433; --muted: #6b7280; --line: #e3ddd0;
+    --accent: #1f4fd8; --low: #1f8a5b; --mod: #c98a0b; --high: #c8372d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11151f; --card: #1a2030; --ink: #eef1f7; --muted: #99a3b8; --line: #2a3248;
+            --accent: #6d94ff; --low: #43c58a; --mod: #e6b04a; --high: #ff6a5f; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 1.1rem; margin: 0; letter-spacing: -0.01em; }
+  header a { color: var(--accent); text-decoration: none; font-size: .9rem; }
+  #search { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+            padding: 6px 10px; width: 170px; }
+  #count { color: var(--muted); font-size: .85rem; margin-left: auto; }
+  .wrap { display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
+  #map { min-height: 0; }
+  aside { background: var(--card); border-left: 1px solid var(--line); overflow-y: auto; padding: 16px; }
+  .empty { color: var(--muted); }
+  .empty b { color: var(--ink); }
+  .cs { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); font-size: .85rem; }
+  .route { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; margin: 14px 0 6px; }
+  .route .ap { font-size: 1.5rem; font-weight: 700; }
+  .route .ap small { display: block; font-size: .75rem; font-weight: 400; color: var(--muted); }
+  .route .arrow { color: var(--muted); }
+  .route .r { text-align: right; }
+  .times { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: .85rem; margin: 8px 0 12px; }
+  .times span { color: var(--muted); display: block; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; }
+  .status { display: inline-block; font-size: .75rem; font-weight: 600; padding: 3px 9px; border-radius: 99px;
+            border: 1px solid var(--line); color: var(--muted); }
+  .verdict { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+  .verdict .big { display: flex; justify-content: space-between; align-items: baseline; }
+  .verdict h2 { margin: 0; font-size: 1.2rem; }
+  .verdict .pct { font-size: 2.2rem; font-weight: 700; letter-spacing: -0.03em; }
+  .eta { font-size: .95rem; margin: 4px 0 10px; }
+  ul { list-style: none; margin: 8px 0 0; padding: 0; }
+  li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: .85rem; }
+  .up { color: var(--high); white-space: nowrap; } .down { color: var(--low); white-space: nowrap; }
+  .note { font-size: .78rem; color: var(--muted); margin-top: 10px; }
+  .quota { font-size: .75rem; color: var(--muted); margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 8px; }
+  .err { color: var(--high); }
+  .leaflet-container { background: var(--bg); font: inherit; }
+  .plane { transition: transform .2s; }
+  @media (max-width: 760px) {
+    .wrap { grid-template-columns: 1fr; grid-template-rows: 55vh auto; }
+    aside { border-left: 0; border-top: 1px solid var(--line); }
+    #count { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Live flight delays</h1>
+  <input id="search" placeholder="Find a call sign, e.g. DAL423" autocomplete="off">
+  <a href="/">Check a flight by number →</a>
+  <span id="count">Loading planes…</span>
+</header>
+<div class="wrap">
+  <div id="map"></div>
+  <aside id="panel">
+    <p class="empty"><b>Click any plane</b> to see where it's going and whether it's likely to land late.</p>
+    <p class="empty">Planes in the air get a prediction based on how late they actually left. Planes still at the gate get the pre-departure forecast.</p>
+    <p class="empty" style="font-size:.8rem">Positions: adsb.lol community feed, refreshed about every 1.5 minutes. Only airline flights are shown.</p>
+  </aside>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([39, -97], 4);
+L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png`, {
+  maxZoom: 12, subdomains: "abcd",
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a> · positions <a href="https://adsb.lol">adsb.lol</a>'
+}).addTo(map);
+
+const canvas = L.canvas({ padding: 0.3 });
+const dots = L.layerGroup().addTo(map), icons = L.layerGroup().addTo(map);
+let planes = [], selected = null, routeLine = null, ring = null;
+
+const altColour = a => a === "ground" ? css("--muted") : a == null ? css("--muted") :
+  a < 10000 ? "#f08c00" : a < 25000 ? "#1971c2" : "#5f3dc4";
+const planeSvg = (trk, col) => `<svg class="plane" width="22" height="22" viewBox="0 0 24 24" style="transform:rotate(${trk}deg)">
+  <path fill="${col}" stroke="${dark ? "#000" : "#fff"}" stroke-width="0.8"
+    d="M12 2c.6 0 1 .5 1 1.2v6.1l7.5 4.4v2l-7.5-2.3v4.8l2.2 1.6v1.6L12 20.6 8.8 21.4v-1.6l2.2-1.6v-4.8L3.5 15.7v-2L11 9.3V3.2C11 2.5 11.4 2 12 2z"/></svg>`;
+
+function draw() {
+  dots.clearLayers(); icons.clearLayers();
+  const b = map.getBounds(), z = map.getZoom();
+  const q = $("search").value.trim().toUpperCase();
+  const visible = planes.filter(p => b.contains([p[2], p[3]]) && (!q || p[1].startsWith(q)));
+  const useIcons = z >= 7 || visible.length < 400;
+  for (const p of visible) {
+    const [hex, cs, lat, lon, trk, alt] = p, col = altColour(alt);
+    const m = useIcons
+      ? L.marker([lat, lon], { icon: L.divIcon({ className: "", html: planeSvg(trk, col), iconSize: [22, 22], iconAnchor: [11, 11] }) })
+      : L.circleMarker([lat, lon], { renderer: canvas, radius: 2.6, weight: 0, fillOpacity: .85, fillColor: col });
+    m.bindTooltip(`${cs}${alt === "ground" ? " · on ground" : alt ? ` · ${alt.toLocaleString()} ft` : ""}`, { direction: "top", offset: [0, -6] });
+    m.on("click", () => openPlane(p));
+    (useIcons ? icons : dots).addLayer(m);
+  }
+  $("count").textContent = `${planes.length.toLocaleString()} airline flights tracked` + (q ? ` · ${visible.length} match "${q}"` : "");
+}
+
+async function refresh() {
+  try {
+    const d = await (await fetch("/api/live/aircraft")).json();
+    planes = d.aircraft;
+    if (!planes.length) $("count").textContent = "Waiting for the live feed… (first sweep takes about a minute)";
+    else draw();
+  } catch { $("count").textContent = "Live feed unavailable right now"; }
+}
+map.on("moveend", draw);
+$("search").addEventListener("input", () => {
+  draw();
+  const q = $("search").value.trim().toUpperCase();
+  const hit = q.length >= 4 && planes.find(p => p[1] === q);
+  if (hit) { map.setView([hit[2], hit[3]], Math.max(map.getZoom(), 7)); openPlane(hit); }
+});
+refresh(); setInterval(refresh, 15000);
+
+const legend = L.control({ position: "bottomleft" });
+legend.onAdd = () => {
+  const d = L.DomUtil.create("div");
+  d.style.cssText = `background:${css("--card")};color:${css("--ink")};border:1px solid ${css("--line")};border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.6`;
+  d.innerHTML = [["ground", "On the ground"], [5000, "Below 10,000 ft"], [15000, "10,000-25,000 ft"], [35000, "Above 25,000 ft"]]
+    .map(([a, t]) => `<div><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${altColour(a)};margin-right:6px"></span>${t}</div>`).join("");
+  return d;
+};
+legend.addTo(map);
+
+const fmtMin = m => m == null ? "–" : m === 0 ? "on time" : m > 0 ? `${m} min late` : `${-m} min early`;
+const riskCol = r => ({ Low: "var(--low)", Moderate: "var(--mod)", High: "var(--high)" })[r];
+
+async function openPlane(p) {
+  selected = p[0];
+  const [hex, cs, lat, lon, , alt, gs, type] = p;
+  if (ring) map.removeLayer(ring);
+  ring = L.circleMarker([lat, lon], { radius: 13, color: css("--accent"), weight: 2, fill: false }).addTo(map);
+  if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+  $("panel").innerHTML = `<div class="cs">${cs}</div><div class="sub">${type || "Aircraft"} · ${alt === "ground" ? "on the ground" :
+    alt ? alt.toLocaleString() + " ft" : ""}${gs ? " · " + gs + " kt" : ""}</div><p class="sub">Looking up this flight…</p>`;
+  let d;
+  try {
+    const res = await fetch(`/api/live/flight/${hex}`);
+    d = await res.json();
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Lookup failed");
+  } catch (e) {
+    if (selected === hex) $("panel").insertAdjacentHTML("beforeend", `<p class="err">${e.message}</p>`);
+    return;
+  }
+  if (selected !== hex) return;          // user clicked another plane meanwhile
+  const f = d.flight, pr = d.prediction;
+  const a = d.airports || {};
+  if (a[f.origin] && a[f.dest]) {
+    routeLine = L.polyline([a[f.origin], [lat, lon], a[f.dest]], { color: css("--accent"), weight: 2, dashArray: "5 6", opacity: .8 }).addTo(map);
+  }
+  let html = `<div class="cs">${f.number || cs}</div>
+    <div class="sub">${f.airline_name || ""}${f.aircraft?.model ? " · " + f.aircraft.model : ""}${f.aircraft?.reg ? " · " + f.aircraft.reg : ""}</div>
+    <div class="route"><div class="ap">${f.origin}<small>${f.origin_name || ""}</small></div><div class="arrow">→</div>
+      <div class="ap r">${f.dest}<small>${f.dest_name || ""}</small></div></div>
+    <span class="status">${f.status.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, c => c.toUpperCase())}</span>
+    <div class="times"><div><span>Scheduled departure</span>${f.dep_time} local</div>
+      <div><span>Scheduled arrival</span>${f.arr_time} local</div>
+      <div><span>Departed</span>${f.departed ? fmtMin(f.dep_delay_min) : "not yet"}</div>
+      <div><span>Arrived</span>${f.landed ? fmtMin(f.arr_delay_min) : "not yet"}</div></div>`;
+  if (d.outcome) {
+    html += `<div class="verdict"><div class="big"><h2 style="color:${d.outcome.late ? "var(--high)" : "var(--low)"}">
+      ${d.outcome.late ? "Landed late" : "Landed on time"}</h2></div><div class="eta">Arrived ${fmtMin(d.outcome.arr_delay_min)}.</div></div>`;
+  } else if (pr) {
+    const col = riskCol(pr.risk);
+    html += `<div class="verdict"><div class="big"><h2 style="color:${col}">${pr.likely_delayed ? "Likely to land late" : "Likely on time"}</h2>
+      <div class="pct" style="color:${col}">${Math.round(pr.probability * 100)}%</div></div>
+      ${pr.model === "inflight" ? `<div class="eta">Expected arrival: <b>${fmtMin(pr.expected_arrival_delay_min)}</b></div>` :
+        `<div class="eta">Chance of arriving 15+ min late</div>`}
+      <ul>${pr.factors.map(x => `<li><span>${x.text}</span><span class="${x.weight > 0 ? "up" : "down"}">${x.weight > 0 ? "▲" : "▼"} ${x.effect}</span></li>`).join("")}</ul>
+      <p class="note">${pr.note}</p></div>`;
+  } else if (d.reason) {
+    html += `<p class="note">${d.reason}</p>`;
+  }
+  html += `<div class="quota">Live lookups left this month: ${d.quota.remaining_calls} (free plan)</div>`;
+  $("panel").innerHTML = html;
+}
+</script>
+</body>
+</html>

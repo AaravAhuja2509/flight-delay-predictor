@@ -1,0 +1,18 @@
+{
+  "test_rows": 1385813,
+  "naive_rule_dep15_precision": 0.7569,
+  "naive_rule_dep15_recall": 0.7624,
+  "naive_minutes_mae": 11.06,
+  "classifier": {
+    "roc_auc": 0.9413,
+    "pr_auc": 0.8619,
+    "precision": 0.8345,
+    "recall": 0.7413,
+    "threshold": 0.3559,
+    "trees": 1547
+  },
+  "regressor": {
+    "mae_minutes": 8.38,
+    "trees": 3998
+  }
+}

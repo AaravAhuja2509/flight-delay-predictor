@@ -13,7 +13,11 @@ from datetime import date as Date
 from datetime import timedelta
 from pathlib import Path
 
+import math
+from types import SimpleNamespace
+
 import joblib
+import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -26,11 +30,16 @@ sys.path.insert(0, str(ROOT / "app"))
 from features import build_features  # noqa: E402
 from weather import WMO_TEXT, add_weather, flight_times, prepare_weather  # noqa: E402
 import flight_lookup  # noqa: E402
+import live_aircraft  # noqa: E402
+import logbook  # noqa: E402
+import quota  # noqa: E402
 import weather_live  # noqa: E402
 
 SCHED = joblib.load(ROOT / "models" / "model.joblib")
 WX_PATH = ROOT / "models" / "model_weather.joblib"
 WX = joblib.load(WX_PATH) if WX_PATH.exists() else None
+INFLIGHT_PATH = ROOT / "models" / "model_inflight.joblib"
+INFLIGHT = joblib.load(INFLIGHT_PATH) if INFLIGHT_PATH.exists() else None
 META = json.loads((ROOT / "models" / "meta.json").read_text())
 ROUTES, ROUTE_CARRIERS, BASE_RATE = META["routes"], META["route_carriers"], META["base_rate"]
 AIRPORTS = json.loads((ROOT / "models" / "airports.json").read_text())
@@ -172,39 +181,38 @@ def predict(f: FlightIn):
     f = f.model_copy(update={"carrier": carrier, "origin": origin, "dest": dest})
 
     stats = ROUTES[route]
-    row = pd.DataFrame([{
-        "FlightDate": f.date, "Carrier": carrier, "Origin": origin, "Dest": dest,
+    out = _schedule_prediction(f, elapsed=stats["elapsed"], distance=stats["distance"])
+    logbook.write("form", f.model_dump(mode="json"), out)
+    return out
+
+
+def _flight_row(f, elapsed: float, distance: float) -> pd.DataFrame:
+    return pd.DataFrame([{
+        "FlightDate": f.date, "Carrier": f.carrier, "Origin": f.origin, "Dest": f.dest,
         "CRSDepTime": _hhmm(f.dep_time), "CRSArrTime": _hhmm(f.arr_time),
-        "CRSElapsedTime": stats["elapsed"], "Distance": stats["distance"],
+        "CRSElapsedTime": elapsed, "Distance": distance,
     }])
-    X = build_features(row)
 
-    # Try the weather model first
-    mode, weather_info, reason = "schedule", None, None
-    if WX is None:
-        reason = "Weather model not available."
-    elif not _in_forecast_window(f.date):
-        reason = f"Live forecasts only cover the next {weather_live.FORECAST_DAYS} days, so this uses the schedule-only model."
-    elif origin not in AIRPORTS or dest not in AIRPORTS:
-        reason = "No coordinates for one of these airports, so this uses the schedule-only model."
-    else:
-        raw = weather_live.fetch_many({a: AIRPORTS[a] for a in {origin, dest}})
-        if raw is None:
-            reason = "The weather forecast service didn't respond, so this uses the schedule-only model."
-        else:
-            prepared = prepare_weather(raw)
-            Xw = add_weather(X, row, prepared)
-            if pd.isna(Xw.loc[0, "o_temp"]):
-                reason = "No forecast for the departure hour yet, so this uses the schedule-only model."
-            else:
-                X, mode = Xw, "weather"
-                dep_dt, arr_dt = flight_times(row)
-                weather_info = {"origin": _conditions(raw, prepared, origin, dep_dt[0]),
-                                "dest": _conditions(raw, prepared, dest, arr_dt[0])}
 
-    bundle = WX if mode == "weather" else SCHED
-    p, contrib, xrow = _predict(bundle, X)
-    labels = _labels(xrow, f)
+def _live_weather(row: pd.DataFrame, X: pd.DataFrame, origin: str, dest: str, d: Date):
+    """Returns (features with weather or None, weather cards, reason if not available)."""
+    if not _in_forecast_window(d):
+        return None, None, f"Live forecasts only cover the next {weather_live.FORECAST_DAYS} days, so this uses the schedule-only model."
+    if origin not in AIRPORTS or dest not in AIRPORTS:
+        return None, None, "No coordinates for one of these airports, so this uses the schedule-only model."
+    raw = weather_live.fetch_many({a: AIRPORTS[a] for a in {origin, dest}})
+    if raw is None:
+        return None, None, "The weather forecast service didn't respond, so this uses the schedule-only model."
+    prepared = prepare_weather(raw)
+    Xw = add_weather(X, row, prepared)
+    if pd.isna(Xw.loc[0, "o_temp"]):
+        return None, None, "No forecast for the departure hour yet, so this uses the schedule-only model."
+    dep_dt, arr_dt = flight_times(row)
+    return Xw, {"origin": _conditions(raw, prepared, origin, dep_dt[0]),
+                "dest": _conditions(raw, prepared, dest, arr_dt[0])}, None
+
+
+def _factors(contrib, labels: dict, n: int = 5) -> list[dict]:
     factors, seen = [], set()
     for name, val in sorted(contrib, key=lambda kv: -abs(kv[1])):
         text = labels.get(name)
@@ -212,9 +220,23 @@ def predict(f: FlightIn):
             continue
         seen.add(text)
         factors.append({"text": text, "effect": "raises risk" if val > 0 else "lowers risk", "weight": round(float(val), 3)})
-        if len(factors) == 5:
+        if len(factors) == n:
             break
+    return factors
 
+
+def _schedule_prediction(f, elapsed: float, distance: float) -> dict:
+    """Pre-departure prediction (weather model inside the forecast window, schedule-only otherwise)."""
+    row = _flight_row(f, elapsed, distance)
+    X = build_features(row)
+    mode, weather_info, reason = "schedule", None, "Weather model not available."
+    if WX is not None:
+        Xw, weather_info, reason = _live_weather(row, X, f.origin, f.dest, f.date)
+        if Xw is not None:
+            X, mode = Xw, "weather"
+
+    bundle = WX if mode == "weather" else SCHED
+    p, contrib, xrow = _predict(bundle, X)
     thr = bundle["threshold"]
     risk = "Low" if p < LOW_CUTOFF else ("Moderate" if p < thr else "High")
     note = ("Uses the live weather forecast for both airports. Model trained on 2017 US domestic flights."
@@ -226,15 +248,112 @@ def predict(f: FlightIn):
         "average_flight_probability": round(BASE_RATE, 3),
         "model": mode,
         "weather": weather_info,
-        "factors": factors,
-        "route": route,
+        "factors": _factors(contrib, _labels(xrow, f)),
+        "route": f"{f.origin}-{f.dest}",
         "note": note,
     }
 
 
+def _inflight_prediction(f, dep_delay: int, elapsed: float, distance: float) -> dict:
+    """Plane has left the gate: chance it lands 15+ min late and expected arrival delay in minutes."""
+    row = _flight_row(f, elapsed, distance)
+    X = build_features(row)
+    Xw, weather_info, _ = _live_weather(row, X, f.origin, f.dest, f.date)
+    X = Xw if Xw is not None else X
+    X["DepDelay"] = float(max(-60, min(600, dep_delay)))
+    for c in INFLIGHT["features"]:
+        if c not in X:
+            X[c] = np.nan   # weather unavailable -> missing, which the model was trained to handle
+    p, contrib, xrow = _predict(INFLIGHT, X)
+    Xr = X[INFLIGHT["features"]].copy()
+    for c, t in INFLIGHT["cat_types"].items():
+        Xr[c] = Xr[c].astype(t)
+    minutes = float(INFLIGHT["regressor"].predict(Xr)[0])
+    thr = INFLIGHT["threshold"]
+    labels = _labels(xrow, f)
+    labels["DepDelay"] = (f"Left the gate {dep_delay} min late" if dep_delay > 0 else
+                          f"Left the gate {abs(dep_delay)} min early" if dep_delay < 0 else "Left the gate on time")
+    return {
+        "probability": round(p, 4),
+        "risk": "Low" if p < LOW_CUTOFF else ("Moderate" if p < thr else "High"),
+        "likely_delayed": p >= thr,
+        "expected_arrival_delay_min": round(minutes),
+        "model": "inflight",
+        "weather": weather_info,
+        "factors": _factors(contrib, labels),
+        "route": f"{f.origin}-{f.dest}",
+        "note": "Already in the air: uses its actual departure time" +
+                (" and the live weather forecast." if Xw is not None else ".") + " Model trained on 2017 US domestic flights.",
+    }
+
+
+# ------------------------------------------------------------------------------------------------
+# Live map: planes in the sky right now, click one to see its delay prediction
+# ------------------------------------------------------------------------------------------------
+def _miles(a: str, b: str) -> float | None:
+    if a not in AIRPORTS or b not in AIRPORTS:
+        return None
+    la1, lo1, la2, lo2 = map(math.radians, (AIRPORTS[a]["lat"], AIRPORTS[a]["lon"], AIRPORTS[b]["lat"], AIRPORTS[b]["lon"]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 3958.8 * 2 * math.asin(math.sqrt(h))
+
+
+@app.get("/api/live/aircraft")
+def live_aircraft_endpoint(south: float | None = None, west: float | None = None,
+                           north: float | None = None, east: float | None = None):
+    """Airline flights currently over the US: [hex, callsign, lat, lon, track, altitude_ft|'ground', speed_kt, type]."""
+    live_aircraft.start()
+    bbox = (south, west, north, east) if None not in (south, west, north, east) else None
+    planes = live_aircraft.snapshot(bbox)
+    return {"count": len(planes), "status": live_aircraft.status(),
+            "aircraft": [[p["hex"], p["cs"], p["lat"], p["lon"], p["trk"], p["alt"], p["gs"], p["type"]] for p in planes]}
+
+
+@app.get("/api/live/flight/{hex_code}")
+def live_flight_endpoint(hex_code: str):
+    """The flight this aircraft is operating, what has happened so far, and the delay prediction."""
+    plane = live_aircraft.get(hex_code)
+    try:
+        info = flight_lookup.live_flight(hex_code, plane["cs"] if plane else None)
+    except flight_lookup.LookupError_ as e:
+        raise HTTPException(e.status, str(e))
+    if not info:
+        raise HTTPException(404, "Couldn't find a scheduled airline flight for this aircraft right now.")
+    out = {"flight": info, "plane": plane, "quota": quota.used(), "prediction": None, "outcome": None, "reason": None}
+    o, d = info["origin"], info["dest"]
+    out["airports"] = {k: [AIRPORTS[k]["lat"], AIRPORTS[k]["lon"]] for k in (o, d) if k in AIRPORTS}
+    if o not in AIRPORTS or d not in AIRPORTS:
+        out["reason"] = f"{o} → {d} is outside the US airports the model was trained on, so there's no prediction."
+        return out
+    if info["landed"]:
+        late = info["arr_delay_min"]
+        out["outcome"] = {"arr_delay_min": late, "late": late is not None and late >= 15}
+        return out
+    route = f"{o}-{d}"
+    elapsed = info["scheduled_minutes"] or ROUTES.get(route, {}).get("elapsed") or 120
+    distance = ROUTES.get(route, {}).get("distance") or _miles(o, d) or 800
+    f = SimpleNamespace(carrier=info["carrier"] or "??", origin=o, dest=d, date=Date.fromisoformat(info["date"]),
+                        dep_time=info["dep_time"], arr_time=info["arr_time"])
+    if info["departed"] and info["dep_delay_min"] is not None and INFLIGHT is not None:
+        pred = _inflight_prediction(f, info["dep_delay_min"], elapsed, distance)
+    else:
+        pred = _schedule_prediction(f, elapsed, distance)
+    if f.carrier not in SCHED["cat_types"]["Carrier"].categories:
+        pred["note"] += f" {f.carrier} isn't in the 2017 data, so the airline itself isn't factored in."
+    out["prediction"] = pred
+    logbook.write("live", {**info, "callsign": plane["cs"] if plane else None}, pred)
+    return out
+
+
+@app.get("/api/live/quota")
+def live_quota():
+    return quota.used()
+
+
 @app.get("/health")
 def health():
-    return {"status": "ok", "weather_model": WX is not None}
+    return {"status": "ok", "weather_model": WX is not None, "inflight_model": INFLIGHT is not None,
+            "live_feed": live_aircraft.status()}
 
 
 app.mount("/static", StaticFiles(directory=ROOT / "app" / "static"), name="static")
@@ -243,3 +362,8 @@ app.mount("/static", StaticFiles(directory=ROOT / "app" / "static"), name="stati
 @app.get("/")
 def index():
     return FileResponse(ROOT / "app" / "static" / "index.html")
+
+
+@app.get("/live")
+def live_page():
+    return FileResponse(ROOT / "app" / "static" / "live.html")

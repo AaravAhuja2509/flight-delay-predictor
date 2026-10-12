@@ -66,7 +66,7 @@ def main():
         res = {"roc_auc": round(float(roc_auc_score(y[te], p)), 4), "pr_auc": round(float(average_precision_score(y[te], p)), 4),
                "trees": n, "threshold": round(thr, 4)}
         final = lgb.LGBMClassifier(**{**BASE, "n_estimators": int(n * 1.15)}).fit(X.iloc[final_idx][cols], y[final_idx])
-        joblib.dump({"model": final, "cat_types": cats, "threshold": thr, "features": cols}, MODELS / path)
+        joblib.dump({"model": final, "cat_types": cats, "threshold": thr, "features": cols}, MODELS / path, compress=3)
         report["models"][name] = res
         print(name, res, f"({(time.time()-t)/60:.1f} min)", flush=True)
 

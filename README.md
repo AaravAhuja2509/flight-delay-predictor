@@ -128,6 +128,28 @@ Days ahead, a model only knows the schedule and a forecast, and published studie
 
 Using this in the app needs live data: the aircraft assigned to the flight and its previous flight's status (both available from flight-status APIs on the day of travel).
 
+## Live map: click a plane, see if it will be late
+
+Open **`/live`**: every airline flight currently over the US, from the free [adsb.lol](https://adsb.lol) community feed (the server sweeps the country in 32 circles, one request every 3 seconds, so the whole map refreshes about every 1.5 minutes). Click a plane, or type a call sign like `DAL423`:
+
+- **In the air:** the app looks up the flight (AeroDataBox, by the plane's transponder code), sees how late it actually left the gate, and predicts the arrival with a dedicated **in-flight model**: chance of landing 15+ minutes late and expected minutes late.
+- **At the gate / not departed:** the pre-departure model (weather forecast for both airports).
+- **Landed:** the actual arrival delay.
+- **Outside the US network:** route shown, no prediction.
+
+**In-flight model** (`src/train_inflight.py`; schedule + actual departure delay + weather; test = all 1.4M Oct-Dec 2017 flights):
+
+| | Result |
+|---|---|
+| ROC-AUC / PR-AUC (lands 15+ min late) | **0.941 / 0.862** |
+| Precision / recall at the chosen threshold | 0.83 / 0.74 |
+| Simple rule "late at departure means late at arrival" | precision 0.76, recall 0.76 |
+| Expected minutes late, mean error | **8.4 min** (rule "arrives as late as it left": 11.1 min) |
+
+**Free-plan limits, handled in code:** AeroDataBox's free plan is about 400 units a month. Every live lookup is counted (`app/quota.py`, budget 380 units at 2 per call, so about 190 clicks a month), cached for 20 minutes per plane, and refused with a clear message once the month's budget is used. The panel shows how many lookups are left. Positions on the map are always free.
+
+**Feedback loop (started):** every prediction is appended to `data/predictions.jsonl` (flight, times, probability, model) so it can be matched to what actually happened and used to measure live accuracy and retrain.
+
 ## Flight number lookup (optional)
 
 Type a flight number and date (e.g. `DL 423`) and the app fills in the route, airline and scheduled local times from the [AeroDataBox](https://rapidapi.com/aedbx-aedbx/api/aerodatabox) API, then runs the prediction. Multi-leg flights let you pick the leg; codeshare listings resolve to the operating airline; non-US or untrained routes are flagged instead of guessed.
@@ -165,6 +187,9 @@ scripts/            dataset builder
 2. ~~Live forecasts in the app~~ (done: Open-Meteo forecasts for both airports, 30-minute cache, schedule-only fallback).
 3. Prediction logging plus a feedback loop: real outcomes from monthly BTS releases, a "was it delayed?" button, and monthly retraining that only ships a new model if it beats the current one.
 4. Recent BTS data (2023-2025) instead of 2017.
-5. Day-of mode in the app (AUC 0.82 in testing): for flights departing within a few hours, look up the assigned aircraft and its previous flight's live status, plus recent departure delays at the origin.
+5. ~~Live map with click-to-predict~~ (done: in-flight model AUC 0.94).
+6. Airport departure boards for hubs (on demand, cached, within the free budget).
+7. Match logged predictions to real outcomes (OpenSky flight records, free) and report live accuracy; monthly retrain with new BTS data.
+8. Day-of mode for planes not yet departed (AUC 0.82 in testing): use the inbound aircraft's live status.
 
 Data: US Bureau of Transportation Statistics, Reporting Carrier On-Time Performance.

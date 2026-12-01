@@ -2,6 +2,7 @@
 # and must be loaded with the same library versions it was trained with.
 fastapi==0.142.2
 uvicorn==0.52.4
+starlette==1.7.0
 lightgbm==4.7.0
 scikit-learn==1.9.1
 pandas==3.0.5

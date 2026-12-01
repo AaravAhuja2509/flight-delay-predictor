@@ -3,3 +3,4 @@ pytest==9.1.1
 pyarrow==26.0.0
 truststore==0.10.5
 timezonefinder==9.2.0
+httpx2==2.13.1   # used by FastAPI's test client

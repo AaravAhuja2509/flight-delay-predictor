@@ -2,6 +2,10 @@
 
 Enter a scheduled US domestic flight (route, airline, date, departure and arrival time) and get the probability that it arrives **15+ minutes late**, plus the main factors behind the estimate.
 
+> **Status (Dec 2026):** a new pipeline retrains everything on 2024-2026 BTS data with archived weather
+> *forecasts* and calibrated probabilities (`scripts/download_data.py`, `src/train_models.py`). Until that run is
+> finished, the models in `models/` are still the 2017 ones described below.
+
 Round 1 uses **schedule-only features** (nothing that is only known after departure). Weather is planned for round 2.
 
 ![results](reports/results.png)
@@ -78,6 +82,17 @@ Airline, origin, destination, month, day of week, weekend flag, scheduled depart
 Deliberately excluded because they leak the answer: departure delay, taxi times, wheels-off, actual times, delay-cause columns.
 
 ## Run it
+
+Retrain on recent data (2024 onwards):
+
+```bash
+pip install -r requirements.txt -r requirements-train.txt
+python scripts/download_data.py     # BTS flights 2024+ and archived weather forecasts (resumable, hours)
+python src/train_models.py          # trains + tests all three app models, writes models/ and reports/
+python scripts/match_outcomes.py    # later: accuracy of the app's real predictions vs actual outcomes
+```
+
+The original 2017 experiments:
 
 ```bash
 pip install -r requirements.txt -r requirements-train.txt

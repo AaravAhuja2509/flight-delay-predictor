@@ -177,7 +177,11 @@ async function openPlane(p) {
       <div><span>Scheduled arrival</span>${f.arr_time} local</div>
       <div><span>Departed</span>${f.departed ? fmtMin(f.dep_delay_min) : "not yet"}</div>
       <div><span>Arrived</span>${f.landed ? fmtMin(f.arr_delay_min) : "not yet"}</div></div>`;
-  if (d.outcome) {
+  if (d.outcome && (d.outcome.cancelled || d.outcome.diverted)) {
+    html += `<div class="verdict"><div class="big"><h2 style="color:var(--high)">${d.outcome.cancelled ? "Cancelled" : "Diverted"}</h2></div>
+      <div class="eta">${d.outcome.cancelled ? "This flight is cancelled, so there's no delay prediction." :
+        "This flight was diverted to another airport."}</div></div>`;
+  } else if (d.outcome) {
     html += `<div class="verdict"><div class="big"><h2 style="color:${d.outcome.late ? "var(--high)" : "var(--low)"}">
       ${d.outcome.late ? "Landed late" : "Landed on time"}</h2></div><div class="eta">Arrived ${fmtMin(d.outcome.arr_delay_min)}.</div></div>`;
   } else if (pr) {

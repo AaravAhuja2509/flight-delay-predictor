@@ -166,3 +166,41 @@ def test_no_key_gives_clear_message(monkeypatch):
     monkeypatch.delenv("AERODATABOX_KEY")
     r = client.get("/api/live/flight/a1b2c3")
     assert r.status_code == 503 and "set up" in r.json()["detail"]
+
+
+# --- AeroDataBox quirks (statuses as numbers, 'Unknown' in the air, estimated times, cancellations) ---
+def test_status_names_and_numbers():
+    assert [flight_lookup.status_name(s) for s in ("EnRoute", "enroute", 2, "9", 99, None, "Weird")] == \
+        ["EnRoute", "EnRoute", "EnRoute", "Arrived", "Unknown", "Unknown", "Unknown"]
+
+
+def test_numeric_status_is_understood(monkeypatch):
+    f = adb_flight("EnRoute", dep_late=30)
+    f["status"] = 2                                       # = EnRoute
+    p = flight_lookup.parse_status(f, NOW)
+    assert p["status"] == "EnRoute" and p["departed"] and p["dep_delay_min"] == 30
+
+
+def test_unknown_status_uses_past_runway_times():
+    f = adb_flight("EnRoute", dep_late=20)
+    f["status"] = "Unknown"
+    f["departure"].pop("revisedTime")                     # only a (past) take-off time
+    p = flight_lookup.parse_status(f, NOW)
+    assert p["departed"] and p["dep_delay_min"] == 20 + 18 - 15   # take-off minus typical taxi
+
+
+def test_estimated_future_times_are_not_treated_as_actual():
+    f = adb_flight("Expected", sched_dep=NOW + timedelta(hours=2))
+    f["departure"]["revisedTime"] = t(NOW + timedelta(hours=2, minutes=40))   # an estimate
+    f["departure"]["runwayTime"] = t(NOW + timedelta(hours=2, minutes=55))    # also an estimate
+    f["status"] = "Unknown"
+    p = flight_lookup.parse_status(f, NOW)
+    assert not p["departed"] and p["dep_delay_min"] is None
+
+
+def test_cancelled_flight_shows_outcome_not_prediction(monkeypatch):
+    f = adb_flight("Expected", sched_dep=NOW + timedelta(hours=1))
+    f["status"] = "Canceled"
+    fake_adb(monkeypatch, [f])
+    d = client.get("/api/live/flight/a1b2c3").json()
+    assert d["prediction"] is None and d["outcome"] == {"cancelled": True, "diverted": False}

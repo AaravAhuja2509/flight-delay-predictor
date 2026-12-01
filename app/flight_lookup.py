@@ -159,9 +159,23 @@ def clear_cache():
 # --------------------------------------------------------------------------------------------
 QUOTA_MSG = "Live lookups are paused: this month's free API allowance is used up. They restart on the 1st."
 LIVE_CACHE_MINUTES = 20
-IN_PROGRESS = {"departed", "enroute", "approaching"}
-DONE = {"arrived"}
+# AeroDataBox FlightStatus, in its enum order (some responses send the number instead of the name)
+STATUSES = ["Unknown", "Expected", "EnRoute", "CheckIn", "Boarding", "GateClosed", "Departed", "Delayed",
+            "Approaching", "Arrived", "Canceled", "Diverted", "CanceledUncertain"]
+IN_AIR = {"departed", "enroute", "approaching"}
+CANCELLED = {"canceled", "canceleduncertain"}
 _live_cache: dict[str, tuple[float, dict | None]] = {}
+
+
+def status_name(raw) -> str:
+    """'EnRoute', 2, '2' -> 'EnRoute'; anything unrecognised -> 'Unknown'."""
+    if isinstance(raw, (int, float)) or (isinstance(raw, str) and raw.strip().isdigit()):
+        i = int(raw)
+        return STATUSES[i] if 0 <= i < len(STATUSES) else "Unknown"
+    if isinstance(raw, str):
+        hit = next((s for s in STATUSES if s.lower() == raw.strip().lower()), None)
+        return hit or "Unknown"
+    return "Unknown"
 
 
 def _request_path(path: str) -> list:
@@ -182,22 +196,39 @@ def _utc(point: dict, field: str) -> datetime | None:
     return datetime.strptime(t[:16], "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
 
 
-def parse_status(f: dict) -> dict | None:
-    """One AeroDataBox flight -> route, scheduled local times, and what has actually happened so far."""
+def parse_status(f: dict, now: datetime | None = None) -> dict | None:
+    """One AeroDataBox flight -> route, scheduled local times, and what has actually happened so far.
+
+    AeroDataBox's revised and runway times can be ESTIMATES, and its status is sometimes 'Unknown'
+    even for planes in the air. So a time only counts as having happened if it is in the past, and
+    'Unknown' falls back to those past runway times."""
+    now = now or datetime.now(timezone.utc)
     dep, arr = f.get("departure") or {}, f.get("arrival") or {}
     o, d = (dep.get("airport") or {}).get("iata"), (arr.get("airport") or {}).get("iata")
     td, ta = _local(dep), _local(arr)
     s_dep, s_arr = _utc(dep, "scheduledTime"), _utc(arr, "scheduledTime")
     if not (o and d and td and ta):
         return None
-    status = (f.get("status") or "").lower()
+    name = status_name(f.get("status"))
+    status = name.lower()
+    past = lambda t: t if (t is not None and t <= now + timedelta(minutes=2)) else None  # noqa: E731
     r_dep, rw_dep = _utc(dep, "revisedTime"), _utc(dep, "runwayTime")
     r_arr, rw_arr = _utc(arr, "revisedTime"), _utc(arr, "runwayTime")
-    departed = status in IN_PROGRESS or status in DONE or rw_dep is not None
-    landed = status in DONE or rw_arr is not None
+    cancelled, diverted = status in CANCELLED, status == "diverted"
+    # A status that confirms the event makes its times actual. With 'Unknown', only times already in the past count.
+    if status in IN_AIR or status in ("arrived", "diverted"):
+        departed = True
+    else:
+        departed = status == "unknown" and past(rw_dep) is not None
+        r_dep, rw_dep = past(r_dep), past(rw_dep)
+    if status == "arrived":
+        landed = True
+    else:
+        landed = status == "unknown" and past(rw_arr) is not None
+        r_arr, rw_arr = past(r_arr), past(rw_arr)
     # Gate departure: revised time once departed; otherwise take-off minus a typical 15-minute taxi
-    actual_dep = (r_dep if (departed and r_dep) else (rw_dep - timedelta(minutes=15) if rw_dep else None))
-    actual_arr = (r_arr if (landed and r_arr) else (rw_arr + timedelta(minutes=8) if rw_arr else None))
+    actual_dep = r_dep if (departed and r_dep) else (rw_dep - timedelta(minutes=15) if (departed and rw_dep) else None)
+    actual_arr = r_arr if (landed and r_arr) else (rw_arr + timedelta(minutes=8) if (landed and rw_arr) else None)
     mins = lambda a, b: round((a - b).total_seconds() / 60) if (a and b) else None  # noqa: E731
     return {
         "number": (f.get("number") or "").replace(" ", ""),
@@ -209,18 +240,20 @@ def parse_status(f: dict) -> dict | None:
         "dest_name": (arr.get("airport") or {}).get("shortName") or (arr.get("airport") or {}).get("name"),
         "date": td.strftime("%Y-%m-%d"), "dep_time": td.strftime("%H:%M"), "arr_time": ta.strftime("%H:%M"),
         "scheduled_minutes": mins(s_arr, s_dep),
-        "status": f.get("status") or "Unknown",
+        "status": name,
+        "cancelled": cancelled, "diverted": diverted,
         "departed": bool(departed and actual_dep), "landed": bool(landed and actual_arr),
         "dep_delay_min": mins(actual_dep, s_dep) if departed else None,
         "arr_delay_min": mins(actual_arr, s_arr) if landed else None,
         "aircraft": {"reg": (f.get("aircraft") or {}).get("reg"), "model": (f.get("aircraft") or {}).get("model")},
-        "codeshare": f.get("codeshareStatus") == "IsCodeshared",
+        "codeshare": f.get("codeshareStatus") in ("IsCodeshared", 2, "2"),
+        "_sched_dep_utc": s_dep.isoformat() if s_dep else None,
     }
 
 
 def _pick(flights: list[dict], now: datetime) -> dict | None:
-    """The flight the aircraft is on now: in progress first, else the one scheduled closest to now."""
-    parsed = [p for p in (parse_status(f) for f in flights) if p]
+    """The flight the aircraft is on now: in the air first, else the one scheduled closest to now."""
+    parsed = [p for p in (parse_status(f, now) for f in flights) if p]
     if not parsed:
         return None
     ops = [p for p in parsed if not p["codeshare"]] or parsed
@@ -228,8 +261,11 @@ def _pick(flights: list[dict], now: datetime) -> dict | None:
     if live:
         return live[0]
     def dist(p):
-        t = datetime.strptime(f"{p['date']} {p['dep_time']}", "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
-        return abs((t - now).total_seconds())   # rough: local vs UTC is fine for choosing the nearest leg
+        if p["_sched_dep_utc"]:
+            t = datetime.fromisoformat(p["_sched_dep_utc"])
+        else:   # no UTC time: local time is close enough to choose the nearest leg
+            t = datetime.strptime(f"{p['date']} {p['dep_time']}", "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+        return abs((t - now).total_seconds())
     return min(ops, key=dist)
 
 

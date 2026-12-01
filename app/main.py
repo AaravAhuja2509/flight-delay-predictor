@@ -369,6 +369,9 @@ def live_flight_endpoint(hex_code: str):
     out = {"flight": info, "plane": plane, "quota": quota.used(), "prediction": None, "outcome": None, "reason": None}
     o, d = info["origin"], info["dest"]
     out["airports"] = {k: [AIRPORTS[k]["lat"], AIRPORTS[k]["lon"]] for k in (o, d) if k in AIRPORTS}
+    if info.get("cancelled") or info.get("diverted"):
+        out["outcome"] = {"cancelled": bool(info.get("cancelled")), "diverted": bool(info.get("diverted"))}
+        return out
     if o not in AIRPORTS or d not in AIRPORTS:
         out["reason"] = f"{o} → {d} is outside the US airports the model was trained on, so there's no prediction."
         return out

@@ -82,9 +82,9 @@ def main():
         "base_rate": float(y.mean()),
         "trained_on": "BTS 2017, all 5.6M non-cancelled flights",
     }
-    (MODELS / "meta.json").write_text(json.dumps(meta))
+    (MODELS / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     report["routes"], report["route_airline_pairs"] = len(meta["routes"]), int(len(g))
-    (REPORTS / "metrics_full.json").write_text(json.dumps(report, indent=2))
+    (REPORTS / "metrics_full.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=1), f"\ndone in {(time.time()-t0)/60:.1f} min")
 
 

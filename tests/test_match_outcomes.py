@@ -28,7 +28,7 @@ def test_matching_by_number_and_by_route_time(tmp_path):
         rec("form", {"carrier": "AA", "origin": "DFW", "dest": "MIA", "date": "2026-05-04", "dep_time": "09:00"}, 0.4, "weather"),
         rec("form", {"carrier": "WN", "origin": "DAL", "dest": "HOU", "date": "2026-09-30", "dep_time": "07:00"}, 0.1, "schedule"),
         "",
-    ]))
+    ]), encoding="utf-8")
     flights = data.normalise(pd.DataFrame({
         "FlightDate": ["2026-05-03", "2026-05-04", "2026-05-04"], "Carrier": ["DL", "UA", "AA"], "TailNum": ["N1", "N2", "N3"],
         "FlightNum": [423, 1000, 55], "Origin": ["JFK", "ORD", "DFW"], "Dest": ["LAX", "SFO", "MIA"],

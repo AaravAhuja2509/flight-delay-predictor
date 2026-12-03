@@ -7,8 +7,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 R = Path(__file__).resolve().parents[1] / "reports"
-main = json.loads((R / "dayof_experiment.json").read_text())["results"]
-lead3 = json.loads((R / "dayof_experiment_lead180.json").read_text())["results"][0]
+main = json.loads((R / "dayof_experiment.json").read_text(encoding="utf-8"))["results"]
+lead3 = json.loads((R / "dayof_experiment_lead180.json").read_text(encoding="utf-8"))["results"][0]
 names = ["Current app\n(schedule+weather)", "+ aircraft\nrotation", "+ inbound plane\nstatus", "+ airport\nstatus", "All day-of\nfeatures"]
 auc = [r["roc_auc"] for r in main]
 fig, ax = plt.subplots(1, 2, figsize=(12, 4.3), gridspec_kw={"width_ratios": [1.5, 1]})

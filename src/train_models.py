@@ -220,7 +220,7 @@ class Trainer:
                 self.regressor(bundle, res)
             joblib.dump(bundle, self.models_dir / files[kind], compress=3)
             report["models"][kind] = res
-            (self.reports_dir / "metrics_recent.json").write_text(json.dumps(report, indent=1, default=str))
+            (self.reports_dir / "metrics_recent.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
         if self.wx is None and (self.models_dir / "model_weather.joblib").exists():
             (self.models_dir / "model_weather.joblib").unlink()   # never ship a 2017 weather model next to 2024+ models
         self.meta(report)
@@ -241,17 +241,17 @@ class Trainer:
                 "threshold": sched["threshold"], "low_cutoff": sched["low_cutoff"],
                 "base_rate": float(self.y[f.FlightDate >= self.split["calib_start"]].mean()),
                 "trained_on": sched["trained_on"], "data_last_date": str(self.split["last"].date())}
-        (self.models_dir / "meta.json").write_text(json.dumps(meta))
+        (self.models_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
         ap_path = self.models_dir / "airports.json"
         if ap_path.exists():
-            airports = json.loads(ap_path.read_text())
+            airports = json.loads(ap_path.read_text(encoding="utf-8"))
             counts = pd.concat([recent.Origin, recent.Dest]).value_counts()
             for k, v in airports.items():
                 v["flights"] = int(counts.get(k, 0))
                 v["weather"] = k in set(self.wx_airports)
-            ap_path.write_text(json.dumps(airports, indent=0, ensure_ascii=False))
+            ap_path.write_text(json.dumps(airports, indent=0, ensure_ascii=True), encoding="utf-8")
         report["routes"], report["route_airline_pairs"] = len(routes), int(len(pairs))
-        (self.reports_dir / "metrics_recent.json").write_text(json.dumps(report, indent=1, default=str))
+        (self.reports_dir / "metrics_recent.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
 
 
 def plot(report: dict, path: Path):

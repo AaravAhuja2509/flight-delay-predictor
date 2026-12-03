@@ -113,7 +113,7 @@ def main():
     (REPORTS / "metrics_weather.json").write_text(json.dumps(
         {"results": results, "by_weather": split, "coverage": {"origin": round(o_cov, 4), "dest": round(d_cov, 4)},
          "dropped_constant_features": dropped,
-         "feature_importance_gain": imp.head(25).to_dict()}, indent=2))
+         "feature_importance_gain": imp.head(25).to_dict()}, indent=2), encoding="utf-8")
     print("\nTop features:\n", imp.head(15))
 
     try:

@@ -106,13 +106,27 @@ def _slim(zip_path: Path, out: Path) -> int:
     return len(df)
 
 
+def _valid_parquet(path: Path) -> bool:
+    """True only for a readable, non-empty parquet file (copies can end up 0 bytes)."""
+    if not path.exists() or path.stat().st_size == 0:
+        return False
+    try:
+        import pyarrow.parquet as pq
+        return pq.ParquetFile(path).metadata.num_rows > 0
+    except Exception:
+        return False
+
+
 def flights(start: str, keep_zips: bool):
     BTS_DIR.mkdir(parents=True, exist_ok=True)
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     for y, m in _months(start):
         out = BTS_DIR / f"flights_{y}_{m:02d}.parquet"
-        if out.exists():
+        if _valid_parquet(out):
             continue
+        if out.exists():
+            print(f"{y}-{m:02d}: existing file is empty or damaged, downloading again", flush=True)
+            out.unlink()
         url = BTS_URL.format(y=y, m=m)
         manual = [p for p in RAW_DIR.glob(f"*_{y}_{m}.zip")]
         zip_path = manual[0] if manual else RAW_DIR / url.rsplit("/", 1)[1]
@@ -202,7 +216,7 @@ def weather(n_airports: int):
         f = load_flights(columns=["FlightDate", "Origin", "Dest"])
     except FileNotFoundError as e:
         sys.exit(str(e))
-    airports = json.loads((ROOT / "models" / "airports.json").read_text())
+    airports = json.loads((ROOT / "models" / "airports.json").read_text(encoding="utf-8"))
     counts = pd.concat([f.Origin.astype(str), f.Dest.astype(str)]).value_counts()
     ranked = [a for a in counts.index if a in airports][:n_airports]
     skipped = [a for a in counts.index[:n_airports] if a not in airports]
@@ -213,7 +227,7 @@ def weather(n_airports: int):
     WX_CACHE.mkdir(parents=True, exist_ok=True)
     (WX_DIR / "airports_fetched.json").write_text(json.dumps(
         {"airports": ranked, "start": str(start), "end": str(end),
-         "flights_with_both_airports_covered": round(float(covered.mean()), 4), "no_coordinates": skipped}, indent=1))
+         "flights_with_both_airports_covered": round(float(covered.mean()), 4), "no_coordinates": skipped}, indent=1), encoding="utf-8")
     chunks = [(a, s, e) for a in ranked for s, e in _quarters(start, end)]
     todo = [c for c in chunks if not (WX_CACHE / f"{c[0]}_{c[1]}_{c[2]}.json").exists()]
     print(f"weather: {len(ranked)} airports (both airports covered for {covered.mean():.1%} of flights), "
@@ -222,7 +236,7 @@ def weather(n_airports: int):
     for i, (a, s, e) in enumerate(todo, 1):
         data = _wx_get({"latitude": airports[a]["lat"], "longitude": airports[a]["lon"], "start_date": str(s),
                         "end_date": str(e), "hourly": ",".join(API_VARS), "timezone": "auto"})
-        (WX_CACHE / f"{a}_{s}_{e}.json").write_text(json.dumps({"timezone": data.get("timezone"), "hourly": data["hourly"]}))
+        (WX_CACHE / f"{a}_{s}_{e}.json").write_text(json.dumps({"timezone": data.get("timezone"), "hourly": data["hourly"]}), encoding="utf-8")
         if i % 25 == 0 or i == len(todo):
             rate = i / max(time.time() - t0, 1)
             print(f"   {i}/{len(todo)} pieces ({a} {s}), about {(len(todo) - i) / rate / 60:.0f} min left if no pauses",
@@ -237,7 +251,7 @@ def assemble():
         sys.exit("no weather pieces downloaded yet")
     frames = []
     for p in files:
-        h = json.loads(p.read_text())["hourly"]
+        h = json.loads(p.read_text(encoding="utf-8"))["hourly"]
         df = pd.DataFrame(h)
         df.insert(0, "airport", p.name.split("_", 1)[0])
         frames.append(df)
@@ -260,12 +274,12 @@ def status():
         summary["flight_rows"] = int(sum(pd.read_parquet(p, columns=["Origin"]).shape[0] for p in files))
     meta = WX_DIR / "airports_fetched.json"
     if meta.exists():
-        m = json.loads(meta.read_text())
+        m = json.loads(meta.read_text(encoding="utf-8"))
         pieces = len(list(WX_CACHE.glob("*.json")))
         expected = len(m["airports"]) * len(list(_quarters(date.fromisoformat(m["start"]), date.fromisoformat(m["end"]))))
         summary["weather_pieces"] = f"{pieces}/{expected}"
     summary["weather_file"] = WX_OUT.exists()
-    (ROOT / "data" / "download_status.json").write_text(json.dumps(summary, indent=1))
+    (ROOT / "data" / "download_status.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     print(json.dumps({k: (v if k != "flight_months" else f"{len(v)} months: {v[0]} .. {v[-1]}" if v else "none")
                       for k, v in summary.items()}, indent=1))
 

@@ -103,7 +103,7 @@ def main():
            "coverage": {k: round(float(Xs["test"][k].notna().mean()), 3) for k in ("prev_dep_delay", "prev_arr_delay", "apt_late_share")},
            "results": results}
     name = "dayof_recent.json" if a.lead == 60 else f"dayof_recent_lead{a.lead}.json"
-    (ROOT / "reports" / name).write_text(json.dumps(out, indent=1))
+    (ROOT / "reports" / name).write_text(json.dumps(out, indent=1), encoding="utf-8")
     print(f"done in {(time.time()-t0)/60:.1f} min")
 
 

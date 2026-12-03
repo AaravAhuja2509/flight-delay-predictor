@@ -98,7 +98,7 @@ def main():
     reg_f = lgb.LGBMRegressor(**{**reg_params, "n_estimators": int(n_reg * 1.15)}).fit(X.iloc[final_idx], minutes[final_idx])
     joblib.dump({"model": clf_f, "regressor": reg_f, "cat_types": cats, "threshold": thr, "features": cols},
                 ROOT / "models" / "model_inflight.joblib", compress=3)
-    (ROOT / "reports" / "metrics_inflight.json").write_text(json.dumps(report, indent=2))
+    (ROOT / "reports" / "metrics_inflight.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=1), f"\ndone in {(time.time()-t0)/60:.1f} min")
 
 

@@ -46,9 +46,9 @@ WX_PATH = MODELS / "model_weather.joblib"
 WX = joblib.load(WX_PATH) if WX_PATH.exists() else None
 INFLIGHT_PATH = MODELS / "model_inflight.joblib"
 INFLIGHT = joblib.load(INFLIGHT_PATH) if INFLIGHT_PATH.exists() else None
-META = json.loads((MODELS / "meta.json").read_text())
+META = json.loads((MODELS / "meta.json").read_text(encoding="utf-8"))
 ROUTES, ROUTE_CARRIERS, BASE_RATE = META["routes"], META["route_carriers"], META["base_rate"]
-AIRPORTS = json.loads((MODELS / "airports.json").read_text())
+AIRPORTS = json.loads((MODELS / "airports.json").read_text(encoding="utf-8"))
 TRAINED_ON = META.get("trained_on", "2017 US domestic flights")
 LOW_CUTOFF = META.get("low_cutoff", 0.12)  # below this: lowest-risk quarter of flights
 

@@ -56,7 +56,7 @@ def fetch(lat, lon):
 
 
 def main():
-    airports = json.loads((ROOT / "models" / "airports.json").read_text())
+    airports = json.loads((ROOT / "models" / "airports.json").read_text(encoding="utf-8"))
     todo = [(k, v) for k, v in airports.items() if v["weather"]]
     CACHE.mkdir(parents=True, exist_ok=True)
     for i, (code, a) in enumerate(todo, 1):
@@ -65,12 +65,12 @@ def main():
             continue
         print(f"[{i}/{len(todo)}] {code} {a['city']}", flush=True)
         data = fetch(a["lat"], a["lon"])
-        path.write_text(json.dumps({"timezone": data.get("timezone"), "hourly": data["hourly"]}))
+        path.write_text(json.dumps({"timezone": data.get("timezone"), "hourly": data["hourly"]}), encoding="utf-8")
         time.sleep(1)
 
     frames = []
     for code, _ in todo:
-        h = json.loads((CACHE / f"{code}.json").read_text())["hourly"]
+        h = json.loads((CACHE / f"{code}.json").read_text(encoding="utf-8"))["hourly"]
         f = pd.DataFrame(h)
         f.insert(0, "airport", code)
         frames.append(f)

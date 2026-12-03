@@ -148,11 +148,11 @@ def main():
         "threshold": thr,
         "base_rate": float(y.mean()),
     }
-    (MODELS / "meta.json").write_text(json.dumps(meta))
+    (MODELS / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
 
     imp = pd.Series(final.booster_.feature_importance("gain"), index=FEATURES).sort_values(ascending=False)
     imp = (imp / imp.sum()).round(4)
-    (REPORTS / "metrics.json").write_text(json.dumps({"results": results, "feature_importance_gain": imp.to_dict()}, indent=2))
+    (REPORTS / "metrics.json").write_text(json.dumps({"results": results, "feature_importance_gain": imp.to_dict()}, indent=2), encoding="utf-8")
     print("\nTop features (share of gain):\n", imp.head(10))
 
     try:

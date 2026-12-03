@@ -55,7 +55,7 @@ def dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(dd, "WX_OUT", tmp_path / "weather" / "w.parquet")
     monkeypatch.setattr(dd, "ROOT", tmp_path)
     (tmp_path / "models").mkdir()
-    (tmp_path / "models" / "airports.json").write_text((ROOT / "models" / "airports.json").read_text())
+    (tmp_path / "models" / "airports.json").write_text((ROOT / "models" / "airports.json").read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(dd.time, "sleep", lambda s: None)
     return tmp_path
 
@@ -133,7 +133,7 @@ def test_weather_fetches_busiest_airports_and_assembles(dirs, monkeypatch):
 
     monkeypatch.setattr(dd, "_wx_get", fake)
     dd.weather(n_airports=2)
-    meta = json.loads((dirs / "weather" / "airports_fetched.json").read_text())
+    meta = json.loads((dirs / "weather" / "airports_fetched.json").read_text(encoding="utf-8"))
     assert len(meta["airports"]) == 2 and set(meta["airports"]) <= {"ATL", "LAX", "DAL", "HOU"}
     assert all(p["hourly"] == ",".join(dd.API_VARS) and p["timezone"] == "auto" for p in seen)
     w = pd.read_parquet(dirs / "weather" / "w.parquet")
@@ -172,7 +172,7 @@ def test_error_page_instead_of_zip_is_not_published(dirs, monkeypatch):
     (dirs / "raw" / "bts").mkdir(parents=True)
 
     def fake(url, dest):
-        dest.write_text("<html>Not available</html>")
+        dest.write_text("<html>Not available</html>", encoding="utf-8")
         return True
     monkeypatch.setattr(dd, "_download", fake)
     monkeypatch.setattr(dd, "_months", lambda start: iter(months))
@@ -187,3 +187,30 @@ def test_403_counts_as_not_published(monkeypatch, tmp_path):
         raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, None)
     monkeypatch.setattr(dd.urllib.request, "urlopen", boom)
     assert dd._download("https://example.invalid/x.zip", tmp_path / "x.zip") is False
+
+
+def test_empty_or_damaged_month_is_downloaded_again(dirs, monkeypatch):
+    raw = dirs / "raw" / "bts"
+    raw.mkdir(parents=True)
+    (dirs / "bts").mkdir(parents=True)
+    (dirs / "bts" / "flights_2024_01.parquet").write_bytes(b"")           # 0-byte copy
+    (dirs / "bts" / "flights_2024_02.parquet").write_bytes(b"not parquet")  # damaged copy
+    def fake_download(url, dest):
+        bts_zip(dest, ROWS)
+        return True
+    monkeypatch.setattr(dd, "_download", fake_download)
+    monkeypatch.setattr(dd, "_months", lambda start: iter([(2024, 1), (2024, 2)]))
+    dd.flights("2024-01", keep_zips=False)
+    for m in ("01", "02"):
+        assert dd._valid_parquet(dirs / "bts" / f"flights_2024_{m}.parquet")
+
+
+def test_valid_month_is_not_downloaded_again(dirs, monkeypatch):
+    raw = dirs / "raw" / "bts"
+    raw.mkdir(parents=True)
+    bts_zip(raw / "On_Time_Reporting_Carrier_On_Time_Performance_1987_present_2024_1.zip", ROWS)
+    monkeypatch.setattr(dd, "_months", lambda start: iter([(2024, 1)]))
+    dd.flights("2024-01", keep_zips=False)
+    monkeypatch.setattr(dd, "_download", lambda url, dest: pytest.fail("should not download"))
+    monkeypatch.setattr(dd, "_months", lambda start: iter([(2024, 1)]))
+    dd.flights("2024-01", keep_zips=False)

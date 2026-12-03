@@ -187,7 +187,7 @@ def main():
         print(r, f"({(time.time()-t)/60:.1f} min)", flush=True)
     out_name = "dayof_experiment.json" if LEAD == 60 and not a.only else f"dayof_experiment_lead{LEAD}.json"
     (ROOT / "reports" / out_name).write_text(json.dumps(
-        {"lead_minutes": LEAD, "train_rows": int(len(idx)), "test_rows": int(len(te)), "coverage": cov, "results": results}, indent=2))
+        {"lead_minutes": LEAD, "train_rows": int(len(idx)), "test_rows": int(len(te)), "coverage": cov, "results": results}, indent=2), encoding="utf-8")
     print(f"done in {(time.time()-t0)/60:.1f} min")
 
 

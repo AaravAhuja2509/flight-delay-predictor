@@ -113,7 +113,7 @@ def main():
         results.append(r)
         print(r, f"({(time.time()-t)/60:.1f} min)", flush=True)
     (ROOT / "reports" / "feature_experiments.json").write_text(json.dumps(
-        {"train_rows": int(len(idx)), "test_rows": int(len(te)), "results": results}, indent=2))
+        {"train_rows": int(len(idx)), "test_rows": int(len(te)), "results": results}, indent=2), encoding="utf-8")
     print(f"done in {(time.time()-t0)/60:.1f} min")
 
 

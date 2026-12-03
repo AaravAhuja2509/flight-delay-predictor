@@ -112,7 +112,7 @@ def main():
     m.to_csv(ROOT / "data" / "predictions_matched.csv", index=False)
     report = summarise(m, last)
     (ROOT / "reports").mkdir(exist_ok=True)
-    (ROOT / "reports" / "live_accuracy.json").write_text(json.dumps(report, indent=1))
+    (ROOT / "reports" / "live_accuracy.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     print(json.dumps(report, indent=1))
 
 

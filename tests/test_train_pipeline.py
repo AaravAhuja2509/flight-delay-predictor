@@ -88,7 +88,7 @@ def run(tmp_path_factory):
 
 
 def test_out_of_time_split_and_reports(run):
-    r = json.loads((run / "reports" / "metrics_recent.json").read_text())
+    r = json.loads((run / "reports" / "metrics_recent.json").read_text(encoding="utf-8"))
     assert r["data"]["test_start"] == "2026-01-01" and r["data"]["calib_start"] == "2026-03-01"
     assert set(r["models"]) == {"schedule", "weather", "inflight"}
     assert r["test_delay_rate"] > r["train_delay_rate"]                 # the planted 2026 drift is visible
@@ -96,7 +96,7 @@ def test_out_of_time_split_and_reports(run):
 
 
 def test_models_learn_the_planted_signals(run):
-    m = json.loads((run / "reports" / "metrics_recent.json").read_text())["models"]
+    m = json.loads((run / "reports" / "metrics_recent.json").read_text(encoding="utf-8"))["models"]
     assert m["schedule"]["test_raw"]["roc_auc"] > 0.6
     assert m["weather"]["test_raw"]["roc_auc"] > m["schedule"]["test_raw"]["roc_auc"]   # rain at origin helps
     assert m["inflight"]["test_raw"]["roc_auc"] > 0.9
@@ -104,7 +104,7 @@ def test_models_learn_the_planted_signals(run):
 
 
 def test_calibration_is_checked_out_of_time_and_fixes_drift(run):
-    m = json.loads((run / "reports" / "metrics_recent.json").read_text())["models"]["schedule"]
+    m = json.loads((run / "reports" / "metrics_recent.json").read_text(encoding="utf-8"))["models"]["schedule"]
     chk = m["calibration_check"]
     assert set(chk) == {"none", "platt", "isotonic"}
     assert chk[m["calibration_method"]]["brier"] <= chk["none"]["brier"]
@@ -125,8 +125,8 @@ def test_bundles_are_complete_and_usable(run):
 
 
 def test_meta_and_airport_flags(run):
-    meta = json.loads((run / "models" / "meta.json").read_text())
+    meta = json.loads((run / "models" / "meta.json").read_text(encoding="utf-8"))
     assert "ATL-ORD" in meta["routes"] and set(meta["route_carriers"]["ATL-ORD"]) <= set(CARRIERS)
     assert meta["trained_on"].startswith("Jan 2024") and meta["data_last_date"].startswith("2026-04")
-    ap = json.loads((run / "models" / "airports.json").read_text())
+    ap = json.loads((run / "models" / "airports.json").read_text(encoding="utf-8"))
     assert ap["ATL"]["weather"] is True and ap["SEA"]["weather"] is False and ap["SEA"]["flights"] > 0

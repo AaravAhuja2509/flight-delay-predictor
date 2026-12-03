@@ -2027,7 +2027,7 @@
 "BQN": {
 "lat": 18.4949,
 "lon": -67.1294,
-"name": "Rafael Hernández International Airport",
+"name": "Rafael Hern\u00e1ndez International Airport",
 "city": "Aguadilla",
 "tz": "America/Puerto_Rico",
 "flights": 293,
@@ -2073,7 +2073,7 @@
 "lat": 71.2854,
 "lon": -156.766,
 "name": "Wiley Post Will Rogers Memorial Airport",
-"city": "Utqiaġvik",
+"city": "Utqia\u0121vik",
 "tz": "America/Anchorage",
 "flights": 159,
 "weather": false
@@ -3044,7 +3044,7 @@
 "CKV": {
 "lat": 36.6219,
 "lon": -87.415,
-"name": "Clarksville–Montgomery County Regional Airport",
+"name": "Clarksville\u2013Montgomery County Regional Airport",
 "city": "Clarksville",
 "tz": "America/Chicago",
 "flights": 0,
@@ -5222,7 +5222,7 @@
 "EVM": {
 "lat": 47.4246,
 "lon": -92.4992,
-"name": "Eveleth–Virginia Municipal Airport",
+"name": "Eveleth\u2013Virginia Municipal Airport",
 "city": "Eveleth",
 "tz": "America/Chicago",
 "flights": 0,
@@ -6771,7 +6771,7 @@
 "lat": 13.485,
 "lon": 144.7973,
 "name": "Antonio B. Won Pat International Airport",
-"city": "Hagåtña",
+"city": "Hag\u00e5t\u00f1a",
 "tz": "Pacific/Guam",
 "flights": 69,
 "weather": false
@@ -6833,7 +6833,7 @@
 "GWO": {
 "lat": 33.495,
 "lon": -90.0882,
-"name": "Greenwood–Leflore Airport",
+"name": "Greenwood\u2013Leflore Airport",
 "city": "Greenwood",
 "tz": "America/Chicago",
 "flights": 0,
@@ -6860,7 +6860,7 @@
 "GXY": {
 "lat": 40.4374,
 "lon": -104.633,
-"name": "Greeley–Weld County Airport",
+"name": "Greeley\u2013Weld County Airport",
 "city": "Greeley",
 "tz": "America/Denver",
 "flights": 0,
@@ -7067,7 +7067,7 @@
 "HEZ": {
 "lat": 31.6148,
 "lon": -91.2973,
-"name": "Natchez–Adams County Airport / Hardy-Anders Field",
+"name": "Natchez\u2013Adams County Airport / Hardy-Anders Field",
 "city": "Natchez",
 "tz": "America/Chicago",
 "flights": 0,
@@ -7895,7 +7895,7 @@
 "IDI": {
 "lat": 40.6311,
 "lon": -79.1019,
-"name": "Indiana County–Jimmy Stewart Airport",
+"name": "Indiana County\u2013Jimmy Stewart Airport",
 "city": "Indiana",
 "tz": "America/New_York",
 "flights": 0,
@@ -8903,7 +8903,7 @@
 "KOA": {
 "lat": 19.7388,
 "lon": -156.0456,
-"name": "Ellison Onizuka Kona International Airport at Keāhole",
+"name": "Ellison Onizuka Kona International Airport at Ke\u0101hole",
 "city": "Kailua-Kona",
 "tz": "Pacific/Honolulu",
 "flights": 2399,
@@ -10973,7 +10973,7 @@
 "MNM": {
 "lat": 45.1267,
 "lon": -87.6384,
-"name": "Menominee–Marinette Twin County Airport",
+"name": "Menominee\u2013Marinette Twin County Airport",
 "city": "Menominee",
 "tz": "America/Menominee",
 "flights": 0,
@@ -11279,7 +11279,7 @@
 "MSP": {
 "lat": 44.8801,
 "lon": -93.2217,
-"name": "Minneapolis–Saint Paul International Airport / Wold–Chamberlain Field",
+"name": "Minneapolis\u2013Saint Paul International Airport / Wold\u2013Chamberlain Field",
 "city": "Minneapolis",
 "tz": "America/Chicago",
 "flights": 24063,
@@ -12026,7 +12026,7 @@
 "NRR": {
 "lat": 18.2473,
 "lon": -65.6398,
-"name": "José Aponte de la Torre Airport",
+"name": "Jos\u00e9 Aponte de la Torre Airport",
 "city": "Ceiba",
 "tz": "America/Puerto_Rico",
 "flights": 0,
@@ -12593,7 +12593,7 @@
 "ONL": {
 "lat": 42.4689,
 "lon": -98.687,
-"name": "O'Neill Municipal Airport–John L Baker Field",
+"name": "O'Neill Municipal Airport\u2013John L Baker Field",
 "city": "O'Neill",
 "tz": "America/Chicago",
 "flights": 0,
@@ -14627,7 +14627,7 @@
 "ROA": {
 "lat": 37.3255,
 "lon": -79.9754,
-"name": "Roanoke–Blacksburg Regional Airport",
+"name": "Roanoke\u2013Blacksburg Regional Airport",
 "city": "Roanoke",
 "tz": "America/New_York",
 "flights": 257,
@@ -15158,7 +15158,7 @@
 "SEA": {
 "lat": 47.4479,
 "lon": -122.3103,
-"name": "Seattle–Tacoma International Airport",
+"name": "Seattle\u2013Tacoma International Airport",
 "city": "Seattle",
 "tz": "America/Los_Angeles",
 "flights": 24230,
@@ -15572,7 +15572,7 @@
 "SLO": {
 "lat": 38.6429,
 "lon": -88.9642,
-"name": "Salem–Leckrone Airport",
+"name": "Salem\u2013Leckrone Airport",
 "city": "Salem",
 "tz": "America/Chicago",
 "flights": 0,

@@ -36,7 +36,7 @@ def _month() -> str:
 def _read() -> dict:
     p = _path()
     try:
-        d = json.loads(p.read_text())
+        d = json.loads(p.read_text(encoding="utf-8"))
         if d.get("month") == _month():
             return d
     except (OSError, ValueError):
@@ -61,5 +61,5 @@ def take(units: int | None = None) -> bool:
         d["calls"] += 1
         p = _path()
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(d))
+        p.write_text(json.dumps(d), encoding="utf-8")
         return True

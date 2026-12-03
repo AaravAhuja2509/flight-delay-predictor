@@ -82,7 +82,7 @@ def main():
 
     if "--extra" not in sys.argv:  # two slow extra runs (~50 min), off by default
         out["extra"] = []
-        (REPORTS / "learning_curve.json").write_text(json.dumps(out, indent=2))
+        (REPORTS / "learning_curve.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
         plot(out)
         return
     # Two extra points: schedule-only with all data, and a bigger model with all data
@@ -94,7 +94,7 @@ def main():
     out["extra"].append({"name": "Weather, all data, 255 leaves", **r})
     print("bigger model, all data", r, flush=True)
 
-    (REPORTS / "learning_curve.json").write_text(json.dumps(out, indent=2))
+    (REPORTS / "learning_curve.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
     plot(out)
     print(f"done in {(time.time()-t0)/60:.1f} min")
 
@@ -114,7 +114,7 @@ def plot(out):
             ax.plot([e["train_rows"]], [e["roc_auc"]], "D", color="#d9480f", label=f"Bigger model, all data ({e['roc_auc']:.3f})")
     fe = REPORTS / "feature_experiments.json"
     if fe.exists():  # context: what new features do, versus more rows
-        rot = json.loads(fe.read_text()).get("leakage_check", {}).get("D_full_schedule")
+        rot = json.loads(fe.read_text(encoding="utf-8")).get("leakage_check", {}).get("D_full_schedule")
         if rot:
             ax.axhline(rot["roc_auc"], color="#2f9e44", ls="--", lw=1.2)
             ax.text(c.train_rows.min(), rot["roc_auc"] + 0.001, f"+ aircraft rotation features, 1M rows ({rot['roc_auc']:.3f})",

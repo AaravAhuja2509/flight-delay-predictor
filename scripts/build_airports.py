@@ -50,7 +50,7 @@ def main():
         aliases.append(al.assign(iata_code=al[col]))
     a = pd.concat([a, *aliases], ignore_index=True)
 
-    old = json.loads(OUT.read_text()) if OUT.exists() else {}
+    old = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
     tf = TimezoneFinder()
     out = {}
     for r in a.itertuples():
@@ -63,7 +63,7 @@ def main():
             "weather": prev.get("weather", False),
         }
     missing_tz = [k for k, v in out.items() if not v["tz"]]
-    OUT.write_text(json.dumps(out, indent=0, ensure_ascii=False))
+    OUT.write_text(json.dumps(out, indent=0, ensure_ascii=True), encoding="utf-8")
     print(f"saved {OUT}: {len(out)} airports, {len(missing_tz)} without a time zone {missing_tz[:10]}")
 
 

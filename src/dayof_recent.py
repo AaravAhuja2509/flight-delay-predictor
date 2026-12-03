@@ -91,7 +91,7 @@ def main():
     results = []
     for name, cols in sets:
         t = time.time()
-        m = lgb.LGBMClassifier(**PARAMS).fit(Xs["fit"][cols], y["fit"], eval_set=[(Xs["val"][cols], y["val"])],
+        m = lgb.LGBMClassifier(**PARAMS).fit(Xs["fit"][cols], y["fit"], eval_X=Xs["val"][cols], eval_y=y["val"],
                                              eval_metric="auc", callbacks=[lgb.early_stopping(50, verbose=False)])
         p = m.predict_proba(Xs["test"][cols])[:, 1]
         r = {"name": name, "roc_auc": round(float(roc_auc_score(y["test"], p)), 4),

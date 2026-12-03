@@ -133,7 +133,7 @@ class Trainer:
         Xs = {p: Xs[p].loc[keep[p], cols] for p in Xs}
 
         tune = lgb.LGBMClassifier(**self.params).fit(
-            Xs["fit"], y["fit"], eval_set=[(Xs["val"], y["val"])], eval_metric="auc",
+            Xs["fit"], y["fit"], eval_X=Xs["val"], eval_y=y["val"], eval_metric="auc",
             callbacks=[lgb.early_stopping(50, verbose=False)])
         n = int(tune.best_iteration_ or self.params["n_estimators"])
         thr = cal.best_threshold(y["val"], tune.predict_proba(Xs["val"])[:, 1])
@@ -190,7 +190,7 @@ class Trainer:
         Xs, y, Xf, arr_final, cols, keep = self._regressor_X
         target = {p: self.f.ArrDelay.iloc[self.idx[p]].values[keep[p]].clip(-60, 300) for p in ("fit", "val", "test")}
         params = {**self.params, "objective": "l1"}
-        tune = lgb.LGBMRegressor(**params).fit(Xs["fit"], target["fit"], eval_set=[(Xs["val"], target["val"])],
+        tune = lgb.LGBMRegressor(**params).fit(Xs["fit"], target["fit"], eval_X=Xs["val"], eval_y=target["val"],
                                                eval_metric="l1", callbacks=[lgb.early_stopping(50, verbose=False)])
         n = int(tune.best_iteration_ or params["n_estimators"])
         test_model = lgb.LGBMRegressor(**{**params, "n_estimators": int(n * 1.1)}).fit(

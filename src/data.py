@@ -3,13 +3,14 @@
 BTS renamed several columns over the years (the 2017 files used Carrier / TailNum / FlightNum).
 Everything in this project uses the short names below; `normalise` maps any BTS header to them.
 """
+import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-BTS_DIR = ROOT / "data" / "bts"
+BTS_DIR = Path(os.environ.get("FDP_BTS_DIR", ROOT / "data" / "bts"))   # override to keep data elsewhere
 
 # project name -> names BTS has used for it (first match wins)
 COLUMNS = {

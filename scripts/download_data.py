@@ -81,7 +81,7 @@ def _download(url: str, dest: Path) -> bool:
             part.replace(dest)
             return True
         except urllib.error.HTTPError as e:
-            if e.code == 404:
+            if e.code in (403, 404, 410):   # BTS answers a not-yet-published month with one of these
                 return False
             if attempt == 3:
                 raise
@@ -109,7 +109,6 @@ def _slim(zip_path: Path, out: Path) -> int:
 def flights(start: str, keep_zips: bool):
     BTS_DIR.mkdir(parents=True, exist_ok=True)
     RAW_DIR.mkdir(parents=True, exist_ok=True)
-    missing_recent = 0
     for y, m in _months(start):
         out = BTS_DIR / f"flights_{y}_{m:02d}.parquet"
         if out.exists():
@@ -117,13 +116,25 @@ def flights(start: str, keep_zips: bool):
         url = BTS_URL.format(y=y, m=m)
         manual = [p for p in RAW_DIR.glob(f"*_{y}_{m}.zip")]
         zip_path = manual[0] if manual else RAW_DIR / url.rsplit("/", 1)[1]
+        age = (date.today().year - y) * 12 + date.today().month - m
         if not manual:
             print(f"{y}-{m:02d}: downloading", flush=True)
-            if not _download(url, zip_path):
-                age = (date.today().year - y) * 12 + date.today().month - m
-                print(f"{y}-{m:02d}: not published by BTS yet" if age <= 6 else f"{y}-{m:02d}: NOT FOUND at {url}")
-                missing_recent += age <= 6
-                continue
+            try:
+                ok = _download(url, zip_path) and zipfile.is_zipfile(zip_path)   # an error page isn't a ZIP
+            except Exception as e:
+                if age > 6:
+                    raise
+                print(f"{y}-{m:02d}: not available from BTS yet ({type(e).__name__})", flush=True)
+                break
+            if not ok:
+                zip_path.unlink(missing_ok=True)
+                if age > 6:
+                    print(f"{y}-{m:02d}: NOT FOUND at {url}")
+                    continue
+                print(f"{y}-{m:02d}: not published by BTS yet", flush=True)
+                break   # later months won't be published either
+        elif not zipfile.is_zipfile(zip_path):
+            sys.exit(f"{zip_path} is not a valid ZIP file. Delete it and re-run.")
         n = _slim(zip_path, out)
         print(f"{y}-{m:02d}: {n:,} flights -> {out.relative_to(ROOT)}", flush=True)
         if not manual and not keep_zips:

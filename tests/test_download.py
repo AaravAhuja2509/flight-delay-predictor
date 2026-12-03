@@ -141,3 +141,49 @@ def test_weather_fetches_busiest_airports_and_assembles(dirs, monkeypatch):
     n_before = len(seen)
     dd.weather(n_airports=2)                      # resumable: nothing fetched twice
     assert len(seen) == n_before
+
+
+def _recent_months(n):
+    """The n most recent months before the current one, oldest first (always 'recent' whatever today is)."""
+    t = date.today()
+    out, y, m = [], t.year, t.month
+    for _ in range(n):
+        y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+        out.append((y, m))
+    return out[::-1]
+
+
+def test_unpublished_recent_month_with_error_stops_cleanly(dirs, monkeypatch):
+    import urllib.error
+    months = _recent_months(2)
+    calls = []
+
+    def fake(url, dest):
+        calls.append(url)
+        raise urllib.error.HTTPError(url, 500, "Server Error", {}, None)   # an odd answer, after retries
+    monkeypatch.setattr(dd, "_download", fake)
+    monkeypatch.setattr(dd, "_months", lambda start: iter(months))
+    dd.flights("2024-01", keep_zips=False)          # no exception: moves on to the weather step
+    assert len(calls) == 1                          # stops at the first unavailable month
+
+
+def test_error_page_instead_of_zip_is_not_published(dirs, monkeypatch):
+    months = _recent_months(1)
+    (dirs / "raw" / "bts").mkdir(parents=True)
+
+    def fake(url, dest):
+        dest.write_text("<html>Not available</html>")
+        return True
+    monkeypatch.setattr(dd, "_download", fake)
+    monkeypatch.setattr(dd, "_months", lambda start: iter(months))
+    dd.flights("2024-01", keep_zips=False)
+    assert not list((dirs / "raw" / "bts").glob("*.zip")) and not list((dirs / "bts").glob("*.parquet"))
+
+
+def test_403_counts_as_not_published(monkeypatch, tmp_path):
+    import urllib.error
+
+    def boom(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, None)
+    monkeypatch.setattr(dd.urllib.request, "urlopen", boom)
+    assert dd._download("https://example.invalid/x.zip", tmp_path / "x.zip") is False
